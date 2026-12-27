@@ -112,7 +112,7 @@ local CFG = {
 local ST = {
  id = string.format('%.4f_%d', globals.realtime(), math.random(100000, 999999)),
  standby = false, err = 'ok',
- boot_t0 = globals.realtime(), boot_dur = 1.25, boot_done = false, want_open = false,
+ boot_t0 = globals.realtime(), boot_dur = 0, boot_done = false, want_open = false,
  logo = nil, sc = 1.0, sw = 1920, sh = 1080,
  is_dec = nil, flakes = {}, snow_w = 0, snow_h = 0, menu_dim = 0,
  k_tp_b = nil, k_tg_b = nil, k_tg_c = nil, k_tg_t = nil,
@@ -126,7 +126,7 @@ local ST = {
  aa = {d = 0, c = 0, fs = 0, ab = 0, amt = 0},
  hc_b = {}, hstr = {}, logs = {}, thr_k = {}, dmg_fx = {},
  bomb = {planted = false, exp = 0, tot = 40, site = nil, def = false, def_end = 0},
- tag = 'but worked?', wm = 'bw | 0 fps | 0 ms', wm_tw = 160, wm_cw = 160,
+ tag = 'but worked?', wm = 'Drama | 0 fps | 0 ms', wm_tw = 160, wm_cw = 160,
  wm_nx = 0.99, wm_ny = 0.015, kb_nx = 0.01, kb_ny = 0.34,
  drag = nil, drag_ox = 0, drag_oy = 0, lmb_prev = false,
  ltag = '', tticks = 0, copen = false, smk = nil,
@@ -444,6 +444,7 @@ ST.pending_settings, ST.owned, ST.info = {}, {}, {}
 ST.desired, ST.game_known = {}, {}
 function H.setting(k, v)
  if ST.standby or not k then return false end
+ if H.opt_filter then v = H.opt_filter(k, v) end
  ST.desired[k] = v
  if client.key_state('Mouse1') and (ST.wait_release or ST.menu_open or ui.is_menu_open()) then
   ST.pending_settings[k] = v
@@ -523,7 +524,6 @@ function H.sync_fov_keys()
   H.setting(it.k, utils.clamp(val, it.mn, it.mx))
  end
 end
-H.build_logo()
 do
  local sw, sh = client.screen_size()
  H.calc_scale(sw, sh)
@@ -684,7 +684,7 @@ local t_aa = win:tab('AA extra')
  local g7 = t_hd:group('Panels (drag with menu open)', 'left')
  UI.kb_en = g7:toggle('Keybind list', {default = true, flag = 'kb_en'})
  UI.wm_en = g7:toggle('Watermark', {default = true, flag = 'wm_en'})
- UI.wm_i = g7:multiselect('Watermark items', {'bw', 'clantag', 'fps', 'ms', 'tick', 'time'},
+ UI.wm_i = g7:multiselect('Watermark items', {'Drama', 'clantag', 'fps', 'ms', 'tick', 'time'},
   {true, false, true, true, false, false}, {flag = 'wm_i'})
  UI.v_ind = g7:toggle('Indicators', {default = true, flag = 'v_ind'})
  UI.v_arr = g7:toggle('Anti-aim arrows', {default = true, flag = 'v_arr'})
@@ -718,6 +718,16 @@ local t_aa = win:tab('AA extra')
  UI.t_st = g9:dropdown('Tag animation', {'typewriter', 'glitch', 'static'}, 1, {flag = 't_st'})
  UI.t_stat = g9:label('off')
  UI.g_cfg = t_ms:group('Config', 'right')
+ local t_op = win:tab('Optimization')
+ local o1 = t_op:group('FPS boost', 'left')
+ H.opt = {
+  chams = o1:toggle('Disable chams & glow', {default = true, flag = 'op_chams'}),
+  fx = o1:toggle('Disable visual effects', {default = true, flag = 'op_fx'}),
+  calc = o1:toggle('Light calculations', {default = true, flag = 'op_calc'}),
+  lite = o1:toggle('Light ESP', {default = true, flag = 'op_lite'}),
+  esp = o1:toggle('Disable ESP', {default = false, flag = 'op_esp'}),
+  world = o1:toggle('Disable night mode & sky', {default = false, flag = 'op_world'}),
+ }
  local ct1 = con_win:tab('stats')
  local ct3 = con_win:tab('history')
  local ct2 = con_win:tab('export')
@@ -905,7 +915,7 @@ local function apply(i)
 end
 main:button('Apply preset',function()
  apply(preset:get())
- gui.notify('пресет применён: '..tostring(names[preset:get()]),{title='bw',duration=2})
+ gui.notify('пресет применён: '..tostring(names[preset:get()]),{title='Drama',duration=2})
 end)
 apply(preset:get())
 
@@ -1860,6 +1870,40 @@ function H.apply_setup()
  if CFG.t_en then H.scan_tag(true) end
  ST.move_check_at = globals.realtime() + 0.6
 end
+function H.opt_filter(k, v)
+ local o = H.opt
+ if not o or type(v) ~= 'boolean' then return v end
+ local kl = string.gsub(string.lower(tostring(k)), '[%s_%-]', '')
+ if not string.find(kl, '^visuals') and not string.find(kl, '^world') then return v end
+ if o.chams:get() and (string.find(kl, 'chams', 1, true) or string.find(kl, 'glow', 1, true) or string.find(kl, 'rim', 1, true)) then return false end
+ if o.esp:get() and kl == 'visuals.esp.enabled' then return false end
+ if o.lite:get() and string.find(kl, '^visuals%.esp%.') and (string.find(kl, 'weapon', 1, true) or string.find(kl, 'ammo', 1, true) or string.find(kl, 'flag', 1, true) or string.find(kl, 'behind', 1, true)) then return false end
+ if o.world:get() and string.find(kl, 'night', 1, true) then return false end
+ return v
+end
+do
+ local saved
+ local function effects()
+  local off = H.opt.fx:get()
+  local list = {{UI.v_tr, 'v_tr'}, {UI.v_wf, 'v_wf'}, {UI.v_dmg, 'v_dmg'}, {UI.v_nade, 'v_nade'}, {UI.v_snow, 'v_snow'}, {UI.v_osa, 'v_osa'}}
+  if off and not saved then
+   saved = {}
+   for _, it in ipairs(list) do saved[it[2]] = it[1]:get(); it[1]:set(false); CFG[it[2]] = false end
+  elseif not off and saved then
+   for _, it in ipairs(list) do it[1]:set(saved[it[2]]); CFG[it[2]] = saved[it[2]] end
+   saved = nil
+  end
+ end
+ local function visuals() H.mark_vis_dirty() end
+ local function sky()
+  if H.opt.world:get() then pcall(client.reset_sky) else H.apply_sky() end
+  H.mark_vis_dirty()
+ end
+ H.opt.fx:on_change(effects)
+ H.opt.chams:on_change(visuals); H.opt.esp:on_change(visuals); H.opt.lite:on_change(visuals)
+ H.opt.world:on_change(sky)
+ client.delay_call(1, function() effects(); sky() end)
+end
 UI.g_cfg:button('Open logs (F8)', function() con_win:set_open(true) end)
 UI.g_cfg:button('Re-apply settings', function()
  if ST.standby then return end
@@ -1877,13 +1921,13 @@ UI.g_cfg:button('Save config', function()
  task.spawn(function()
   pcall(makefolder, C.dir)
   local ok = pcall(writefile, C.cfg, utils.json_encode(payload))
-  gui.notify(ok and 'saved' or 'save failed', {title = 'bw', duration = 2, color = {CFG.ar, CFG.ag, CFG.ab}})
+  gui.notify(ok and 'saved' or 'save failed', {title = 'Drama', duration = 2, color = {CFG.ar, CFG.ag, CFG.ab}})
  end)
 end)
 CON.cl:button('Reset stats', function()
  if not ST.reset_until or globals.realtime() > ST.reset_until then
   ST.reset_until = globals.realtime() + 3
-  gui.notify('press reset again to clear stats', {title = 'bw', duration = 3})
+  gui.notify('press reset again to clear stats', {title = 'Drama', duration = 3})
   return
  end
  ST.reset_until = nil
@@ -2692,7 +2736,7 @@ client.every(0.10, function()
    H.apply_sky()
    ST.lexp = ''
    H.apply_exp(CACHE.wc)
-   gui.notify('bw config applied', {title = 'bw', duration = 2, color = {CFG.ar, CFG.ag, CFG.ab}})
+   gui.notify('Drama config applied', {title = 'Drama', duration = 2, color = {CFG.ar, CFG.ag, CFG.ab}})
   end
  end
 end)
@@ -2736,7 +2780,7 @@ client.every(0.25, function()
  if ping > TEL.pmax then TEL.pmax = ping end
  local wi = CFG.wm_i
  local parts = {}
- if wi[1] then table.insert(parts, ST.logo and '' or 'bw') end
+ if wi[1] then table.insert(parts, ST.logo and '' or 'Drama') end
  if wi[2] then table.insert(parts, H.clip(CFG.t_en and ST.tag or CFG.t_txt, 22)) end
  if wi[3] then table.insert(parts, tostring(fps) .. ' fps') end
  if wi[4] then table.insert(parts, tostring(ping) .. ' ms') end
@@ -3316,7 +3360,14 @@ function H.update_scan()
  ST.scan_peak = math.max(ST.scan_peak, spent)
  if spent >= 0.0024 then ST.slow_until = now + 0.45 end
 end
-client.set_event_callback('net_update_end', H.update_scan)
+client.set_event_callback('net_update_end', function(...)
+ if H.opt.calc:get() then
+  local now = globals.realtime()
+  if now < (ST.next_scan or 0) then return end
+  ST.next_scan = now + 0.1
+ end
+ H.update_scan(...)
+end)
 client.set_event_callback('override_view', function(v)
  if ST.standby then return end
  local now = globals.realtime()
@@ -4448,7 +4499,7 @@ client.set_event_callback('paint', function()
  local now = globals.realtime()
  local ft = math.max(globals.frametime(), 0.001)
  if ft > 0.022 then ST.slow_until = now + 0.55 end
- ST.slow = now < (ST.slow_until or 0)
+ ST.slow = H.opt.calc:get() or now < (ST.slow_until or 0)
  ST.avg_dt = ST.avg_dt and ST.avg_dt + (ft - ST.avg_dt) * 0.08 or ft
  local sw, sh = client.screen_size()
  local menu_open = H.menu_state()
@@ -4629,7 +4680,7 @@ client.set_event_callback('paint', function()
   ST.scope_off = utils.lerp(ST.scope_off, target_off, anim_k)
   local ix = math.floor(cx + ST.scope_off + 0.5)
   local y = cy + math.floor(18 * sc)
-  H.d_txt(ix, y, 'bw', {size = H.fsz(11), font = 'code', align = 'center', outline = true, color = {238, 238, 242, 255}})
+  H.d_txt(ix, y, 'Drama', {size = H.fsz(11), font = 'code', align = 'center', outline = true, color = {238, 238, 242, 255}})
   local tgt_bar = utils.clamp((ST.aa.amt or 0) / 58, 0, 1) * ST.side
   ST.aa_bar = ST.aa_bar + (tgt_bar - ST.aa_bar) * anim_k
   local bw2 = math.floor(24 * sc)
@@ -4727,7 +4778,7 @@ client.set_event_callback('paint_ui', function()
   ST.boot_done = true
   if ui.is_menu_open() then
    ST.want_open = true
-   gui.notify('close the game menu to open bw', {title = 'bw', duration = 3, color = {CFG.ar, CFG.ag, CFG.ab}})
+   gui.notify('close the game menu to open Drama', {title = 'Drama', duration = 3, color = {CFG.ar, CFG.ag, CFG.ab}})
   else
    pcall(function() win:set_open(true) end)
   end
